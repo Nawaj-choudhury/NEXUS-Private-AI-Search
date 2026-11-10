@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { useAuth } from "../auth/AuthContext";
 import CitationList from "../components/CitationList";
@@ -9,10 +9,12 @@ import RelatedTopics from "../components/RelatedTopics";
 import ResearchAnswer from "../components/ResearchAnswer";
 import SearchBar from "../components/SearchBar";
 import SearchResults from "../components/SearchResults";
-import { fetchGraph, type GraphNode, type GraphResponse } from "../services/graphService";
+import { fetchGraph, rebuildGraph, searchGraph, type GraphNode, type GraphResponse } from "../services/graphService";
+import { searchGraphConcept } from "../services/graphConceptSearch";
 import { researchDocuments, type ResearchResponse } from "../services/researchService";
-import { searchDocuments, type SearchMode, type SearchResponse } from "../services/searchService";
+import { searchDocuments, type SearchResponse } from "../services/searchService";
 import { ApiRequestError } from "../services/api";
+import { indexPublicWebsite } from "../services/webService";
 import { navigate } from "../routes";
 
 type Scope = "private" | "web" | "all";
@@ -35,10 +37,20 @@ function SearchPage() {
   const [error, setError] = useState("");
   const [loginRequired, setLoginRequired] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isIndexingWebsite, setIsIndexingWebsite] = useState(false);
+  const [publicWebsiteUrl, setPublicWebsiteUrl] = useState("");
+  const [webIndexNotice, setWebIndexNotice] = useState("");
   const [isGraphLoading, setIsGraphLoading] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandValue, setCommandValue] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const scopeManuallySelected = useRef(false);
+  const researchRequestId = useRef(0);
+
+  useEffect(() => {
+    if (auth.loading || scopeManuallySelected.current) return;
+    setScope(auth.user ? "private" : "web");
+  }, [auth.loading, auth.user]);
 
   useEffect(() => {
     const storedTheme = window.localStorage.getItem("nexus-theme");
@@ -62,11 +74,8 @@ function SearchPage() {
     window.localStorage.setItem("nexus-theme", theme);
   }, [theme]);
 
-  function effectiveMode(sourceScope = scope): SearchMode {
-    return sourceScope === "all" ? retrievalMode : sourceScope;
-  }
-
   async function handleSearch(nextQuery = query, sourceScope = scope) {
+    researchRequestId.current += 1;
     if (sourceScope !== "web" && !auth.user) {
       setLoginRequired(true);
       setError("");
@@ -83,10 +92,11 @@ function SearchPage() {
     setQuery(normalizedQuery);
     setIsLoading(true);
     setError("");
+    setWebIndexNotice("");
     setResearchResponse(null);
     setView("search");
     try {
-      setResponse(await searchDocuments(normalizedQuery, effectiveMode(sourceScope), rerankEnabled && retrievalMode === "hybrid"));
+      setResponse(await searchDocuments(normalizedQuery, retrievalMode, sourceScope, rerankEnabled && retrievalMode === "hybrid"));
     } catch (searchError) {
       setResponse(null);
       if (await handleExpiredSession(searchError)) return;
@@ -97,6 +107,7 @@ function SearchPage() {
   }
 
   async function handleResearch(nextQuery = query) {
+    const requestId = ++researchRequestId.current;
     if (scope !== "web" && !auth.user) {
       setLoginRequired(true);
       setError("");
@@ -113,21 +124,55 @@ function SearchPage() {
     setQuery(normalizedQuery);
     setIsLoading(true);
     setError("");
+    setWebIndexNotice("");
     setResponse(null);
+    setResearchResponse(null);
     setView("research");
     try {
-      setResearchResponse(await researchDocuments(normalizedQuery, effectiveMode()));
+      const nextResponse = await researchDocuments(normalizedQuery, scope);
+      if (requestId === researchRequestId.current) setResearchResponse(nextResponse);
     } catch (researchError) {
-      setResearchResponse(null);
+      if (requestId !== researchRequestId.current) return;
       if (await handleExpiredSession(researchError)) return;
       setError(researchError instanceof Error ? researchError.message : "Research request failed");
     } finally {
-      setIsLoading(false);
+      if (requestId === researchRequestId.current) setIsLoading(false);
+    }
+  }
+
+  async function handleIndexPublicWebsite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const url = publicWebsiteUrl.trim();
+    if (!url) return;
+    setIsIndexingWebsite(true);
+    setError("");
+    setWebIndexNotice("");
+    try {
+      const result = await indexPublicWebsite(url);
+      setPublicWebsiteUrl("");
+      if (result.documents_indexed > 0) {
+        setWebIndexNotice(`Indexed ${result.documents_indexed} public page(s). Searching your query again.`);
+        await handleSearch(query, "web");
+      } else {
+        setWebIndexNotice("No pages were indexed. Check that the URL is public and allows crawling, then try another site.");
+      }
+    } catch (crawlError) {
+      setError(crawlError instanceof Error ? crawlError.message : "Could not index that public website.");
+    } finally {
+      setIsIndexingWebsite(false);
     }
   }
 
   async function handleConceptSelect(concept: string) {
-    await handleSearch(concept);
+    await searchGraphConcept(concept, {
+      navigateToSearch: () => setView("search"),
+      closeGraph: () => {
+        setGraph(null);
+        setSelectedGraphNode(null);
+      },
+      focusSearch: () => searchInputRef.current?.focus(),
+      search: handleSearch,
+    });
   }
 
   async function handleGraphNodeSelect(node: GraphNode) {
@@ -158,7 +203,8 @@ function SearchPage() {
     setIsGraphLoading(true);
     setView("search");
     try {
-      setGraph(await fetchGraph(`concept:${concept.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`));
+      await rebuildGraph();
+      setGraph(await searchGraph(concept));
       setSelectedGraphNode(null);
     } catch (graphError) {
       if (await handleExpiredSession(graphError)) return;
@@ -217,6 +263,7 @@ function SearchPage() {
         searchInputRef.current?.focus();
         break;
       case "search-private":
+        scopeManuallySelected.current = true;
         setScope("private");
         if (!auth.user) {
           setLoginRequired(true);
@@ -226,11 +273,13 @@ function SearchPage() {
         else setError("Enter a search term to query the private vault.");
         break;
       case "search-web":
+        scopeManuallySelected.current = true;
         setScope("web");
         if (query.trim()) void handleSearch(query, "web");
         else setError("Enter a search term to query the public web.");
         break;
       case "search-all":
+        scopeManuallySelected.current = true;
         setScope("all");
         if (!auth.user) {
           setLoginRequired(true);
@@ -377,6 +426,7 @@ function SearchPage() {
             onRerankChange={setRerankEnabled}
             onRetrievalModeChange={setRetrievalMode}
             onScopeChange={(nextScope) => {
+              scopeManuallySelected.current = true;
               setScope(nextScope);
               setLoginRequired(nextScope !== "web" && !auth.user);
               setError("");
@@ -448,7 +498,31 @@ function SearchPage() {
               <div className="empty-state">
                 <span className="empty-icon">∅</span>
                 <h3>No signal found</h3>
-                <p>Try a broader phrase, switch to All, or widen the retrieval mode.</p>
+                {scope === "web" ? (
+                  <>
+                    <p>Web searches pages indexed in this workspace; it does not search the live internet. No search API credentials are required.</p>
+                    <form className="web-index-form" onSubmit={(event) => void handleIndexPublicWebsite(event)}>
+                      <label htmlFor="public-website-url">Add a public website to the local index</label>
+                      <div className="search-controls">
+                        <input
+                          id="public-website-url"
+                          onChange={(event) => setPublicWebsiteUrl(event.target.value)}
+                          placeholder="https://example.com"
+                          required
+                          type="url"
+                          value={publicWebsiteUrl}
+                        />
+                        <button className="action-button compact primary" disabled={isIndexingWebsite} type="submit">
+                          {isIndexingWebsite ? "Indexing..." : "Index site"}
+                        </button>
+                      </div>
+                      <small>Only publicly reachable pages allowed by the site’s crawl rules are indexed locally.</small>
+                      {webIndexNotice && <p role="status">{webIndexNotice}</p>}
+                    </form>
+                  </>
+                ) : (
+                  <p>Try a broader phrase, switch sources, or widen the retrieval mode.</p>
+                )}
               </div>
             ) : (
               <SearchResults

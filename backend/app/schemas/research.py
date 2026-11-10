@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class ResearchRequestSchema(BaseModel):
     query: str = Field(min_length=1, max_length=500)
     mode: str = Field(default="hybrid", pattern="^(keyword|semantic|hybrid|private|web|all)$")
+    source: Literal["private", "web", "all"] | None = None
     top_k: int = Field(default=5, ge=1, le=20)
     rerank: bool = True
 

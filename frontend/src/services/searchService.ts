@@ -26,8 +26,9 @@ export type SearchResponse = {
 };
 
 export type SearchMode = "keyword" | "semantic" | "hybrid" | "private" | "web" | "all";
+export type SourceScope = "private" | "web" | "all";
 
-export async function searchDocuments(query: string, mode: SearchMode, rerank = true): Promise<SearchResponse> {
-  const response = await apiRequest(`/api/search?q=${encodeURIComponent(query)}&mode=${mode}&rerank=${String(rerank)}`);
+export async function searchDocuments(query: string, mode: SearchMode, source: SourceScope = "all", rerank = true): Promise<SearchResponse> {
+  const response = await apiRequest(`/api/search?q=${encodeURIComponent(query)}&mode=${mode}&source=${source}&rerank=${String(rerank)}`);
   return response.json() as Promise<SearchResponse>;
 }

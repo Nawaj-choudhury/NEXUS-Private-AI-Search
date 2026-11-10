@@ -25,11 +25,16 @@ def research(request: ResearchRequestSchema | None = None, http_request: Request
     if request is None:
         raise HTTPException(status_code=400, detail="Research request body is required")
 
+    source_scope = request.source or {"private": "private", "web": "web", "all": "all"}.get(request.mode, "all")
     current_user = None
-    if request.mode != "web" and http_request is not None:
+    if source_scope != "web" and http_request is not None:
         current_user = get_current_user(http_request)
     try:
-        response = research_private_documents(ResearchRequest(request.query, request.mode, request.top_k, request.rerank), user_id=current_user.user_id if current_user else None)
+        response = research_private_documents(
+            ResearchRequest(request.query, request.mode, request.top_k, request.rerank),
+            user_id=current_user.user_id if current_user else None,
+            source_scope=source_scope,
+        )
     except (ValueError, ProviderError, RuntimeError) as error:
         raise HTTPException(status_code=503, detail={"code": "LOCAL_AI_UNAVAILABLE", "message": "The local AI provider is currently unavailable."}) from error
     return ResearchResponseSchema(

@@ -54,19 +54,21 @@ def search(
     q: str | None = None,
     request: Request = None,
     mode: Literal["keyword", "semantic", "hybrid", "private", "web", "all"] = "hybrid",
+    source: Literal["private", "web", "all"] | None = None,
     rerank: bool | None = None,
 ) -> SearchResponse:
     normalized_query = (q or "").strip()
     if not normalized_query:
         raise HTTPException(status_code=400, detail="Search query cannot be empty")
 
+    source_scope = source or {"private": "private", "web": "web", "all": "all"}.get(mode, "all")
     current_user = None
-    if mode != "web" and request is not None:
+    if source_scope != "web" and request is not None:
         current_user = get_current_user(request)
 
     effective_rerank = settings.reranker_enabled if rerank is None else rerank
-    source_type = {"private": "private", "web": "public_web"}.get(mode)
-    retrieval_mode = "hybrid" if mode in {"private", "web", "all"} else mode
+    source_type = {"private": "private", "web": "public_web"}.get(source_scope)
+    retrieval_mode = mode if mode in {"keyword", "semantic", "hybrid"} else "hybrid"
     if retrieval_mode != "hybrid":
         effective_rerank = False
 
@@ -74,7 +76,7 @@ def search(
     results = hybrid_search.search(normalized_query, mode=retrieval_mode, rerank=effective_rerank, source_type=source_type, user_id=current_user.user_id if current_user else None)
     status = hybrid_search.reranker.get_status() if hasattr(hybrid_search.reranker, "get_status") else {"provider": "local_cross_encoder", "status": "fallback"}
     summary = RetrievalSummaryResponse(
-        mode=mode,
+        mode=retrieval_mode,
         reranked=effective_rerank and retrieval_mode == "hybrid" and status.get("status") == "active",
         candidate_count=settings.candidate_top_k if effective_rerank and retrieval_mode == "hybrid" else len(results),
         final_count=len(results),
@@ -111,5 +113,15 @@ def search(
             )
             for result in results
         ],
-        discovery={"concepts": [node.label for node in get_graph_service().discovery(normalized_query, user_id=current_user.user_id if current_user else None)]},
+        discovery={
+            "concepts": []
+            if source_scope == "web"
+            else [
+                node.label
+                for node in get_graph_service().discovery(
+                    normalized_query,
+                    user_id=current_user.user_id if current_user else None,
+                )
+            ]
+        },
     )

@@ -10,6 +10,7 @@ from database.repository import UserRepository
 
 from .models import AuthUser
 from .password import generate_session_token, hash_password, verify_password
+from .rate_limit import login_rate_limiter
 from .session import hash_session_token
 
 
@@ -48,10 +49,35 @@ class AuthService:
         )
         return token
 
-    def login(self, email: str, password: str, response: Response) -> AuthUser:
-        record = self.repository.get_user_by_email(email.strip().lower())
+    def login(self, email: str, password: str, response: Response, request: Request | None = None) -> AuthUser:
+        normalized_email = email.strip().lower()
+        client_id = request.client.host if request is not None and request.client is not None else "unknown"
+        if not login_rate_limiter.allow_request(
+            client_id,
+            normalized_email,
+            settings.auth_rate_limit,
+            settings.auth_rate_limit_window_seconds,
+        ):
+            raise HTTPException(
+                status_code=429,
+                detail={"code": "RATE_LIMITED", "message": "Too many login attempts. Please try again later."},
+            )
+        if login_rate_limiter.is_locked(
+            client_id,
+            normalized_email,
+            settings.max_login_attempts,
+            settings.login_attempt_window_seconds,
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password."},
+            )
+
+        record = self.repository.get_user_by_email(normalized_email)
         if not record or not record.is_active or not verify_password(password, record.password_hash):
+            login_rate_limiter.record_failure(client_id, normalized_email, settings.login_attempt_window_seconds)
             raise HTTPException(status_code=401, detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password."})
+        login_rate_limiter.record_success(client_id, normalized_email)
         self._issue_session(response, record.user_id)
         return AuthUser(user_id=record.user_id, email=record.email, is_active=record.is_active)
 

@@ -42,11 +42,74 @@ class GraphStore:
             if "user_id" not in existing:
                 connection.execute("ALTER TABLE graph_nodes ADD COLUMN user_id TEXT")
 
-    def replace_graph(self, graph: Graph) -> None:
+    def replace_all_graph(self, graph: Graph) -> None:
         with connect(self.database_path) as connection:
             connection.execute("DELETE FROM graph_edges")
             connection.execute("DELETE FROM graph_nodes")
             self._insert(connection, graph)
+
+    def replace_user_graph(self, graph: Graph, user_id: str) -> None:
+        if not user_id:
+            raise ValueError("user_id is required to replace a user graph")
+        user_nodes = tuple(node for node in graph.nodes if node.user_id == user_id)
+        user_node_ids = {node.node_id for node in user_nodes}
+        public_nodes = tuple(
+            node for node in graph.nodes
+            if node.user_id is None and node.source_type == "public_web"
+        )
+        public_node_ids = {node.node_id for node in public_nodes}
+        user_edges = tuple(
+            edge for edge in graph.edges
+            if (
+                edge.source_id in user_node_ids
+                and edge.target_id in user_node_ids | public_node_ids
+            ) or (
+                edge.target_id in user_node_ids
+                and edge.source_id in user_node_ids | public_node_ids
+            )
+        )
+        public_edges = tuple(
+            edge for edge in graph.edges
+            if edge.source_id in public_node_ids and edge.target_id in public_node_ids
+        )
+        with connect(self.database_path) as connection:
+            connection.execute(
+                """
+                DELETE FROM graph_edges
+                WHERE source_id IN (
+                    SELECT node_id FROM graph_nodes WHERE user_id = ?
+                )
+                OR target_id IN (
+                    SELECT node_id FROM graph_nodes WHERE user_id = ?
+                )
+                """,
+                (user_id, user_id),
+            )
+            connection.execute("DELETE FROM graph_nodes WHERE user_id = ?", (user_id,))
+            connection.executemany(
+                """
+                INSERT OR IGNORE INTO graph_nodes
+                (node_id, node_type, label, source_type, document_id, url, domain, occurrence_count, chunk_ids, user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (node.node_id, node.node_type, node.label, node.source_type, node.document_id, node.url, node.domain,
+                     node.occurrence_count, json.dumps(node.chunk_ids), node.user_id)
+                    for node in public_nodes
+                ],
+            )
+            self._insert(connection, Graph(user_nodes, user_edges))
+            connection.executemany(
+                """
+                INSERT INTO graph_edges (source_id, target_id, relation, weight, evidence_count, method)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id, target_id, relation) DO NOTHING
+                """,
+                [
+                    (edge.source_id, edge.target_id, edge.relation, edge.weight, edge.evidence_count, edge.method)
+                    for edge in public_edges
+                ],
+            )
 
     def upsert_document(self, document_id: str, graph: Graph) -> None:
         self.remove_document(document_id)
@@ -92,7 +155,15 @@ class GraphStore:
     def _remove_orphans(connection) -> None:
         connection.execute("DELETE FROM graph_nodes WHERE node_type = 'concept' AND node_id NOT IN (SELECT source_id FROM graph_edges WHERE relation = 'MENTIONS' UNION SELECT target_id FROM graph_edges WHERE relation = 'MENTIONS')")
 
-    def graph(self, user_id: str | None = None) -> Graph:
+    def graph(self, user_id: str) -> Graph:
+        if not user_id:
+            raise ValueError("user_id is required for a user-scoped graph")
+        return self._load_graph(user_id)
+
+    def global_graph(self) -> Graph:
+        return self._load_graph(None)
+
+    def _load_graph(self, user_id: str | None) -> Graph:
         with connect(self.database_path) as connection:
             if user_id is None:
                 nodes = connection.execute("SELECT * FROM graph_nodes ORDER BY node_id").fetchall()
@@ -114,9 +185,11 @@ class GraphStore:
             tuple(filtered_edges),
         )
 
-    def find_concepts(self, query: str, limit: int = 10, user_id: str | None = None) -> list[Node]:
+    def find_concepts(self, query: str, limit: int = 10, *, user_id: str) -> list[Node]:
         terms = [term.casefold() for term in query.split() if term]
         phrase = " ".join(terms)
+        if not user_id:
+            raise ValueError("user_id is required for concept discovery")
         graph = self.graph(user_id=user_id)
         matches = [node for node in graph.nodes if node.node_type == "concept" and any(term in node.label.casefold() for term in terms)]
         return sorted(matches, key=lambda node: (0 if node.label.casefold() == phrase else 1, -node.occurrence_count, node.label))[:limit]

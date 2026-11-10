@@ -24,7 +24,7 @@ def build_context(results: list[HybridResult], max_chars: int) -> list[ContextIt
     for rank, result in enumerate(results, start=1):
         text = result.content.strip()
         if not text or used_chars + len(text) > max_chars:
-            break
+            continue
         source = result.url if result.source_type == "public_web" and result.url else result.filename
         items.append(ContextItem(f"S{rank}", result.document_id, result.chunk_id, result.filename, source, text, rank, result.metadata.retrieval_method, result.score, result.source_type, result.url))
         used_chars += len(text)

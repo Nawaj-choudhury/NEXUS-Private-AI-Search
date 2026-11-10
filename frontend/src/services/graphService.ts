@@ -32,3 +32,12 @@ export async function fetchGraph(conceptId: string): Promise<GraphResponse> {
   const response = await apiRequest(`/api/graph/concept/${encodeURIComponent(conceptId)}`);
   return response.json() as Promise<GraphResponse>;
 }
+
+export async function rebuildGraph(): Promise<void> {
+  await apiRequest("/api/graph/rebuild", { method: "POST" });
+}
+
+export async function searchGraph(query: string): Promise<GraphResponse> {
+  const response = await apiRequest(`/api/graph/search?q=${encodeURIComponent(query)}`);
+  return response.json() as Promise<GraphResponse>;
+}

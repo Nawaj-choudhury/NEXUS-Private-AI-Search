@@ -4,7 +4,7 @@ NEXUS is a local-first FastAPI and React application. The supported deployment m
 
 ## Development on Windows
 
-Prerequisites: Python 3.11+, Node.js/npm, and optional Ollama for research.
+Prerequisites: Python 3.12, Node.js/npm, and optional Ollama for research. Python 3.12 is the version configured by CI.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -56,7 +56,9 @@ docker compose -f deployment/docker-compose.yml build
 docker compose -f deployment/docker-compose.yml up -d
 ```
 
-The containers expose frontend port 8080 and backend port 8000 for a trusted TLS reverse proxy. The backend runs as a non-root user. No private documents or model files are copied into the image. The plain HTTP port mappings are not a production TLS endpoint; keep the proxy and API private behind the configured HTTPS origins.
+Both published ports bind to host loopback only: the frontend is available to a same-host reverse proxy at `127.0.0.1:8080`, and the backend API at `127.0.0.1:8000`. Configure the trusted TLS reverse proxy to route the frontend origin to port 8080 and the API origin to port 8000, forwarding browser requests to the backend. The browser uses the configured HTTPS API origin; Compose's internal frontend/backend network remains available. The backend runs as a non-root user. No private documents or model files are copied into the image. These plain HTTP endpoints are not production TLS endpoints and are intentionally not reachable directly from other hosts. If the reverse proxy runs in a container, connect it to the Compose network and route to `frontend:80` and `backend:8000` instead of using host loopback.
+
+Login throttling is maintained in process memory. `auth_rate_limit` limits requests per client IP and normalized email over `auth_rate_limit_window_seconds` (defaults: 10 per 60 seconds); `max_login_attempts` limits failed attempts for each client IP and normalized email pair over `login_attempt_window_seconds` (defaults: 5 per 15 minutes). A successful login clears failed attempts only for that same client IP/email pair. Unknown and existing accounts receive the same authentication failure response. Because this state is process-local, it is reset on restart and is not shared across multiple API workers or replicas. Behind a reverse proxy, ensure the application receives a trustworthy client IP or apply equivalent throttling at the proxy; for multi-worker or public deployments, also configure shared rate limiting at the trusted reverse proxy or use a shared rate-limit store.
 
 The Compose backend stores runtime data in the `nexus_data` volume and mounts `private_vault/documents` from the host. Persistent data includes `database/nexus.db`, `database/vectors.db`, `database/knowledge_graph.db`, model caches, and private documents. Back up the volume and the host vault together.
 

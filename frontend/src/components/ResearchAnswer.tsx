@@ -2,7 +2,7 @@ import type { GroundingStatus } from "../services/researchService";
 
 function ResearchAnswer({ answer, valid, groundingStatus }: { answer: string; valid: boolean; groundingStatus: GroundingStatus }) {
   const warning = groundingStatus === "partially_grounded"
-    ? "Partially supported claims were replaced with an evidence-limit notice."
+    ? "The retrieved evidence covers only part of the question."
     : groundingStatus === "unsupported"
       ? "Unsupported claims were replaced with an evidence-limit notice."
       : !valid

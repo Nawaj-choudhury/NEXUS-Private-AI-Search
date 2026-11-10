@@ -98,13 +98,13 @@ class Step11SecurityTests(unittest.TestCase):
             vector_store.upsert([("chunk-1", "doc-1", "note.txt", "note.txt", "evidence", [1.0, 0.0])])
             graph_store = GraphStore(root / "graph.db")
             graph = GraphBuilder().build([StoredChunk("doc-1", "chunk-1", "note.txt", "note.txt", "machine learning evidence", 0)])
-            graph_store.replace_graph(graph)
+            graph_store.replace_all_graph(graph)
             repository.remove_missing_documents(set())
             vector_store.remove_missing_documents(set())
             graph_store.remove_document("doc-1")
             self.assertEqual(repository.all_chunks(), [])
             self.assertEqual(vector_store.count(), 0)
-            self.assertEqual(graph_store.graph().nodes, ())
+            self.assertEqual(graph_store.global_graph().nodes, ())
 
     def test_research_errors_do_not_expose_provider_details(self):
         with patch("backend.app.api.research.research_private_documents", side_effect=RuntimeError("C:\\private\\secret.txt")):

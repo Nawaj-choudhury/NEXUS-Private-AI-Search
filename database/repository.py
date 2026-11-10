@@ -283,6 +283,40 @@ class DocumentRepository:
                 connection.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
         return len(stale_ids)
 
+    def prune_duplicate_private_documents(self, user_id: str | None = None) -> int:
+        with connect(self.database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT document_id, source_path
+                FROM documents
+                WHERE source_type = 'private' AND user_id IS ?
+                ORDER BY source_path, document_id
+                """,
+                (user_id,),
+            ).fetchall()
+            seen_paths: set[str] = set()
+            duplicate_ids: list[str] = []
+            for row in rows:
+                source_path = row["source_path"]
+                if source_path not in seen_paths:
+                    seen_paths.add(source_path)
+                    continue
+                duplicate_ids.append(row["document_id"])
+
+            removed = 0
+            for document_id in duplicate_ids:
+                cursor = connection.execute(
+                    """
+                    DELETE FROM documents
+                    WHERE document_id = ? AND source_type = 'private' AND user_id IS ?
+                    """,
+                    (document_id, user_id),
+                )
+                if cursor.rowcount:
+                    connection.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+                    removed += 1
+            return removed
+
     def all_chunks(self, user_id: str | None = None, source_type: str | None = None) -> list[StoredChunk]:
         filters: list[str] = []
         parameters: list[str | None] = []

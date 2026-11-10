@@ -17,7 +17,9 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_samesite: str = "lax"
     auth_rate_limit: int = Field(default=10, ge=1, le=1000)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86_400)
     max_login_attempts: int = Field(default=5, ge=1, le=100)
+    login_attempt_window_seconds: int = Field(default=900, ge=1, le=86_400)
     session_secret: str = "development-session-secret-change-me"
     bm25_k1: float = 1.5
     bm25_b: float = 0.75

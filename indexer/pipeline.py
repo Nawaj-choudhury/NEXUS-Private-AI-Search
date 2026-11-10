@@ -30,6 +30,8 @@ class IndexingPipeline:
             path for path in self.vault_path.rglob("*")
             if path.is_file() and not path.is_symlink() and path.suffix.lower() in SUPPORTED_EXTENSIONS
         )
+        if self.user_id is not None:
+            self.repository.prune_duplicate_private_documents(user_id=self.user_id)
         active_paths = {metadata_for_file(path, self.vault_path, self.user_id).source_path for path in files}
         removed = self.repository.remove_missing_documents(active_paths, user_id=self.user_id)
         if self.vector_store:

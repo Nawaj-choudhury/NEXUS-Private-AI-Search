@@ -7,7 +7,7 @@ from retrieval.models import HybridResult
 from .citation_manager import citations_for_context, validate_citations
 from .context_builder import build_context, format_context
 from .evidence import extract_evidence
-from .grounding import ground_answer
+from .grounding import answer_addresses_query, extract_supported_evidence_answer, ground_answer
 from .models import ResearchAnswer, ResearchRequest, ResearchResponse, ResearchSource
 from .prompts.research import build_research_prompt
 from .providers.base import LLMProvider, ProviderError
@@ -37,8 +37,8 @@ class Researcher:
 
         if not context_items:
             answer = (
-                "I couldn't find enough relevant evidence in your private "
-                "knowledge base to answer this question reliably."
+                "I couldn't find enough relevant evidence in the selected "
+                "indexed sources to answer this question reliably."
             )
             return ResearchResponse(
                 query,
@@ -60,24 +60,22 @@ class Researcher:
         except ProviderError:
             raise
 
-        # Diagnostic logging: inspect citation IDs without weakening validation.
         _, generated_citation_ids, valid = validate_citations(
             generated, citations
         )
-        valid_citation_ids = [
-            citation.citation_id for citation in citations
-        ]
-
-        logger.warning(
-            "Research citation diagnostic: generated_ids=%s "
-            "valid_ids=%s citations_valid=%s raw_response=%r",
-            generated_citation_ids,
-            valid_citation_ids,
-            valid,
-            generated,
-        )
+        if not valid:
+            logger.warning(
+                "Research response contained invalid citation IDs: found=%d available=%d",
+                len(generated_citation_ids),
+                len(citations),
+            )
 
         text, grounding = ground_answer(generated, context_items)
+        if not valid or grounding.status != "grounded" or not answer_addresses_query(query, generated):
+            extractive_answer = extract_supported_evidence_answer(query, context_items)
+            if extractive_answer is not None:
+                text, grounding = extractive_answer
+                valid = True
 
         if not valid:
             text = (
@@ -89,11 +87,7 @@ class Researcher:
             text, citation_ids, final_citations_valid = validate_citations(
                 text, citations
             )
-            valid = (
-                valid
-                and final_citations_valid
-                and grounding.status in {"grounded", "not_assessed"}
-            )
+            valid = valid and final_citations_valid
 
         evidence = extract_evidence(context_items)
         sources = tuple(

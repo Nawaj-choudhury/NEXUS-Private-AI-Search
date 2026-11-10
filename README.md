@@ -118,7 +118,7 @@ npm run dev
 
 Open the local frontend in your browser:
 
-http\://localhost:5173
+http://localhost:5173
 
 Keep both development terminals running while using the application.
 
@@ -126,15 +126,15 @@ Keep both development terminals running while using the application.
 
 NEXUS uses the following default models:
 
-\| Component | Model |
+| Component | Model |
 
-\| --- | --- |
+| --- | --- |
 
-\| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
+| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
 
-\| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 
-\| Local LLM | Ollama model `llama3.2:1b` by default |
+| Local LLM | Ollama model `llama3.2:1b` by default |
 
 Prepare and verify local models:
 
@@ -260,11 +260,11 @@ Example request:
 
 {
 
-  "query": "How does machine learning learn from data?",
+  "query": "How does machine learning learn from data?",
 
-  "mode": "hybrid",
+  "mode": "hybrid",
 
-  "top_k": 5
+  "top_k": 5
 
 }
 
@@ -288,11 +288,11 @@ Example request:
 
 {
 
-  "url": "https\://example.com/article",
+  "url": "https://example.com/article",
 
-  "max_pages": 5,
+  "max_pages": 5,
 
-  "max_depth": 1
+  "max_depth": 1
 
 }
 
@@ -368,17 +368,17 @@ The evaluation covers retrieval methods such as BM25, semantic retrieval, hybrid
 
 The main metrics are:
 
-\| Metric | Meaning |
+| Metric | Meaning |
 
-\| --- | --- |
+| --- | --- |
 
-\| Precision | Fraction of retrieved results that are relevant |
+| Precision | Fraction of retrieved results that are relevant |
 
-\| Recall | Fraction of relevant items retrieved |
+| Recall | Fraction of relevant items retrieved |
 
-\| MRR | Reciprocal rank of the first relevant result |
+| MRR | Reciprocal rank of the first relevant result |
 
-\| NDCG | Ranking quality that accounts for the positions of relevant results |
+| NDCG | Ranking quality that accounts for the positions of relevant results |
 
 **\*\*Evaluation scope:\*\*** The dataset is small and project-specific, based on sample documents. Results are useful for regression testing and comparing configurations; they should not be interpreted as proof of general-world search quality.
 
@@ -404,7 +404,7 @@ Run the project tests and checks:
 
 ```powershell
 
-python -m unittest discover -s tests -p "test\_\*.py" -q
+python -m unittest discover -s tests -p "test_*.py" -q
 
 python -m scripts.security_check
 
@@ -468,9 +468,9 @@ Production mode expects explicit HTTPS origins served through a trusted TLS reve
 
 ```powershell
 
-$env:NEXUS_PRODUCTION_CORS_ORIGINS='["https\://search.example.com"]'
+$env:NEXUS_PRODUCTION_CORS_ORIGINS='["https://search.example.com"]'
 
-$env:NEXUS_PRODUCTION_API_URL='https\://api.example.com'
+$env:NEXUS_PRODUCTION_API_URL='https://api.example.com'
 
 ```
 
@@ -482,7 +482,7 @@ docker compose -f deployment/docker-compose.yml up --build -d
 
 ```
 
-The Compose setup exposes frontend port `8080` and backend port `8000` for reverse-proxy integration, preserves local runtime data, and expects Ollama on the host by default.
+The Compose setup binds frontend port `8080` and backend port `8000` to host loopback for same-host reverse-proxy integration, preserves local runtime data, and expects Ollama on the host by default. See the [Deployment Guide](docs/DEPLOYMENT.md) for containerized proxy routing.
 
 The HTTP port mappings are not themselves a production TLS endpoint. See the [Deployment Guide](docs/DEPLOYMENT.md) before deploying.
 

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pypdf import PdfWriter
 
@@ -17,6 +18,11 @@ from search_engine.engine import SearchEngine
 from search_engine.models import Document
 from search_engine.scorer import BM25Scorer
 from search_engine.tokenizer import tokenize
+
+
+class FixedEmbeddings:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0] for _ in texts]
 
 
 class Step4Tests(unittest.TestCase):
@@ -123,7 +129,8 @@ class Step4Tests(unittest.TestCase):
             original_vault, original_database, original_vectors = settings.private_vault_path, settings.database_path, settings.vector_store_path
             settings.private_vault_path, settings.database_path, settings.vector_store_path = vault, root / "index.db", root / "vectors.db"
             try:
-                response = rebuild_index()
+                with patch("backend.app.services.indexing.get_embedding_model", return_value=FixedEmbeddings()):
+                    response = rebuild_index()
             finally:
                 settings.private_vault_path, settings.database_path, settings.vector_store_path = original_vault, original_database, original_vectors
             self.assertEqual(response.files_discovered, 1)

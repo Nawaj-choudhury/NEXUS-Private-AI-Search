@@ -11,6 +11,8 @@ def get_graph_service() -> GraphService:
     )
 
 
-def rebuild_graph() -> dict[str, int]:
-    chunks = DocumentRepository(settings.database_path).all_chunks()
-    return get_graph_service().rebuild(chunks)
+def rebuild_graph(user_id: str) -> dict[str, int]:
+    if not user_id:
+        raise ValueError("user_id is required to rebuild a user graph")
+    chunks = DocumentRepository(settings.database_path).all_chunks(user_id=user_id)
+    return get_graph_service().rebuild(chunks, user_id=user_id)

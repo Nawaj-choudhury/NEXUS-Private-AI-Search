@@ -7,6 +7,7 @@ from knowledge_graph.builder import GraphBuilder
 from knowledge_graph.extractor import concept_id, extract_concepts, normalize_concept
 from knowledge_graph.models import Graph, Node
 from knowledge_graph.query import GraphQuery
+from knowledge_graph.service import GraphService
 from knowledge_graph.store import GraphStore
 
 
@@ -50,26 +51,34 @@ class Step9Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = GraphStore(Path(directory) / "graph.db")
             graph = GraphBuilder().build([chunk("doc-1", "c1", "Machine learning and vector search.", "public_web", "https://example.com/article")])
-            store.replace_graph(graph)
-            saved = store.graph()
+            store.replace_all_graph(graph)
+            saved = store.global_graph()
             web_nodes = [node for node in saved.nodes if node.node_type == "web_source"]
             self.assertEqual(web_nodes[0].url, "https://example.com/article")
             self.assertNotIn("private/path.txt", str(saved))
-            result = GraphQuery(store).around("concept:machine-learning", max_nodes=2, max_depth=1)
+            result = GraphQuery(store).around("concept:machine-learning", max_nodes=2, max_depth=1, user_id="test-user")
             self.assertLessEqual(len(result.graph.nodes), 2)
+
+    def test_scoped_graph_reads_and_rebuilds_require_a_user_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = GraphService(Path(directory) / "graph.db")
+            with self.assertRaises(TypeError):
+                service.store.graph()
+            with self.assertRaises(TypeError):
+                service.rebuild([])
 
     def test_document_update_and_delete_remove_orphans(self):
         with tempfile.TemporaryDirectory() as directory:
             store = GraphStore(Path(directory) / "graph.db")
             builder = GraphBuilder()
             first = builder.build([chunk("doc-1", "c1", "Machine learning systems.")])
-            store.replace_graph(first)
+            store.replace_all_graph(first)
             updated = builder.build([chunk("doc-1", "c1", "Vector search systems.")])
-            store.replace_graph(updated)
-            self.assertNotIn("concept:machine-learning", {node.node_id for node in store.graph().nodes})
+            store.replace_all_graph(updated)
+            self.assertNotIn("concept:machine-learning", {node.node_id for node in store.global_graph().nodes})
             store.remove_document("doc-1")
-            self.assertEqual(store.graph().nodes, ())
-            self.assertEqual(store.graph().edges, ())
+            self.assertEqual(store.global_graph().nodes, ())
+            self.assertEqual(store.global_graph().edges, ())
 
 
 if __name__ == "__main__":

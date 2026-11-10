@@ -49,5 +49,5 @@ def search_graph(http_request: Request, q: str = Query(..., min_length=1, max_le
 
 @router.post("/rebuild", response_model=GraphRebuildResponseSchema)
 def rebuild(http_request: Request) -> GraphRebuildResponseSchema:
-    get_current_user(http_request)
-    return GraphRebuildResponseSchema(**rebuild_graph())
+    current_user = get_current_user(http_request)
+    return GraphRebuildResponseSchema(**rebuild_graph(user_id=current_user.user_id))

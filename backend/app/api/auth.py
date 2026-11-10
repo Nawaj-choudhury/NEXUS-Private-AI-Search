@@ -20,9 +20,9 @@ def register(payload: RegisterRequest, response: Response) -> AuthResponse:
 
 
 @router.post("/login", response_model=AuthResponse)
-def login(payload: LoginRequest, response: Response) -> AuthResponse:
+def login(payload: LoginRequest, request: Request, response: Response) -> AuthResponse:
     service = get_auth_service()
-    user = service.login(payload.email, payload.password, response)
+    user = service.login(payload.email, payload.password, response, request)
     return AuthResponse(authenticated=True, user={"user_id": user.user_id, "email": user.email})
 
 

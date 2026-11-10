@@ -23,7 +23,7 @@ def main() -> int:
     )
     result = pipeline.rebuild()
     chunks = DocumentRepository(Path(settings.database_path)).all_chunks()
-    graph_result = GraphService(Path(settings.graph_store_path), settings.graph_max_concepts_per_document, settings.graph_min_concept_frequency).rebuild(chunks)
+    graph_result = GraphService(Path(settings.graph_store_path), settings.graph_max_concepts_per_document, settings.graph_min_concept_frequency).rebuild_all(chunks)
     print(f"files_discovered={result['files_discovered']}")
     print(f"files_indexed={result['files_indexed']}")
     print(f"chunks_created={result['chunks_created']}")

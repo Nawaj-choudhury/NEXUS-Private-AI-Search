@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { SourceScope } from "./searchService";
 
 export type Citation = {
   citation_id: string;
@@ -54,11 +55,11 @@ export type ResearchResponse = {
   grounding: GroundingSummary;
 };
 
-export async function researchDocuments(query: string, mode = "hybrid", topK = 5): Promise<ResearchResponse> {
+export async function researchDocuments(query: string, source: SourceScope = "private", topK = 5): Promise<ResearchResponse> {
   const response = await apiRequest("/api/research", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, mode, top_k: topK }),
+    body: JSON.stringify({ query, mode: "hybrid", source, top_k: topK }),
   });
   return response.json() as Promise<ResearchResponse>;
 }

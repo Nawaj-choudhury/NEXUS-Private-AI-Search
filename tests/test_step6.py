@@ -76,6 +76,111 @@ class Step6Tests(unittest.TestCase):
         self.assertEqual(grounding.claims[0].supporting_citation_ids, ("S1",))
         self.assertEqual(answer, "Machine learning finds useful patterns in data [S1].")
 
+    def test_exact_machine_learning_definition_with_list_is_supported_by_its_citation(self) -> None:
+        definition = (
+            "Machine learning finds useful patterns in data and applies those patterns "
+            "to prediction, classification, and decision support."
+        )
+        sample_ml = (
+            f"# Machine Learning\n\n{definition} "
+            "Good machine learning practice includes representative data, measurable evaluation, and clear monitoring."
+        )
+        results = [
+            HybridResult("ml-doc", "ml-chunk", "sample_ml.md", "sample_ml.md", sample_ml, 1.0, RetrievalMetadata("hybrid")),
+            HybridResult("ai-doc", "ai-chunk", "sample_ai.txt", "sample_ai.txt", "Artificial intelligence systems use reasoning, perception, and learning.", 0.8, RetrievalMetadata("hybrid")),
+            HybridResult("search-doc", "search-chunk", "sample_search.txt", "sample_search.txt", "Search engines help people find information by indexing documents.", 0.7, RetrievalMetadata("hybrid")),
+            HybridResult("security-doc", "security-chunk", "sample_security.txt", "sample_security.txt", "Cybersecurity protects local systems and information.", 0.6, RetrievalMetadata("hybrid")),
+        ]
+        provider = MockProvider(f"{definition} [S1]")
+        researcher = Researcher(lambda query, mode, top_k: results, provider, 2000)
+
+        response = researcher.research(ResearchRequest("what is machine learning"))
+
+        self.assertEqual(response.answer.grounding.status, "grounded")
+        self.assertEqual(response.answer.grounding.claims[0].status, "SUPPORTED")
+        self.assertEqual(response.answer.grounding.claims[0].supporting_citation_ids, ("S1",))
+        self.assertEqual(response.answer.text, f"{definition[:-1]} [S1].")
+        self.assertEqual(response.answer.citation_ids, ("S1",))
+        self.assertEqual(response.citations[0].title, "sample_ml.md")
+        self.assertEqual(response.citations[0].document_id, "ml-doc")
+        self.assertEqual(response.citations[0].chunk_id, "ml-chunk")
+
+    def test_exact_machine_learning_definition_keeps_supported_claim_and_rejects_extras(self) -> None:
+        definition = (
+            "Machine learning finds useful patterns in data and applies those patterns "
+            "to prediction, classification, and decision support."
+        )
+        sample_ml = (
+            f"# Machine Learning\n\n{definition} "
+            "Good machine learning practice includes representative data, measurable evaluation, and clear monitoring."
+        )
+        results = [
+            HybridResult("ml-doc", "ml-chunk", "sample_ml.md", "sample_ml.md", sample_ml, 1.0, RetrievalMetadata("hybrid")),
+            HybridResult("ai-doc", "ai-chunk", "sample_ai.txt", "sample_ai.txt", "Artificial intelligence systems use reasoning, perception, and learning.", 0.8, RetrievalMetadata("hybrid")),
+            HybridResult("search-doc", "search-chunk", "sample_search.txt", "sample_search.txt", "Search engines help people find information by indexing documents.", 0.7, RetrievalMetadata("hybrid")),
+            HybridResult("security-doc", "security-chunk", "sample_security.txt", "sample_security.txt", "Cybersecurity protects local systems and information.", 0.6, RetrievalMetadata("hybrid")),
+        ]
+        answer = (
+            f"{definition} [S1] "
+            "Machine learning always uses supervised learning and labeled examples [S2]."
+        )
+        generated_text, generated_grounding = ground_answer(
+            answer,
+            build_context(results, 2000),
+        )
+        self.assertEqual(
+            [claim.status for claim in generated_grounding.claims],
+            ["SUPPORTED", "UNSUPPORTED"],
+        )
+        self.assertNotIn("always uses supervised learning", generated_text)
+
+        response = Researcher(
+            lambda query, mode, top_k: results,
+            MockProvider(answer),
+            2000,
+        ).research(ResearchRequest("what is machine learning"))
+
+        self.assertEqual(response.answer.grounding.claims[0].status, "SUPPORTED")
+        self.assertEqual(response.answer.grounding.claims[0].supporting_citation_ids, ("S1",))
+        self.assertIn(f"{definition[:-1]} [S1].", response.answer.text)
+        self.assertNotIn("always uses supervised learning", response.answer.text)
+        self.assertEqual(response.answer.citation_ids, ("S1",))
+        self.assertEqual(response.citations[0].chunk_id, "ml-chunk")
+
+    def test_exact_query_falls_back_to_supported_definition_when_model_overclaims(self) -> None:
+        definition = (
+            "Machine learning finds useful patterns in data and applies those patterns "
+            "to prediction, classification, and decision support."
+        )
+        sample_ml = (
+            f"# Machine Learning\n\n{definition} "
+            "Good machine learning practice includes representative data, measurable evaluation, and clear monitoring."
+        )
+        results = [
+            HybridResult("ml-doc", "ml-chunk", "sample_ml.md", "sample_ml.md", sample_ml, 1.0, RetrievalMetadata("hybrid")),
+            HybridResult("ai-doc", "ai-chunk", "sample_ai.txt", "sample_ai.txt", "Artificial intelligence systems use reasoning, perception, and learning.", 0.8, RetrievalMetadata("hybrid")),
+            HybridResult("search-doc", "search-chunk", "sample_search.txt", "sample_search.txt", "Search engines help people find information by indexing documents.", 0.7, RetrievalMetadata("hybrid")),
+            HybridResult("security-doc", "security-chunk", "sample_security.txt", "sample_security.txt", "Cybersecurity protects local systems and information.", 0.6, RetrievalMetadata("hybrid")),
+        ]
+        model_answer = (
+            "Machine learning is a subset of artificial intelligence that involves training "
+            "algorithms on data to make predictions [S1]."
+        )
+        response = Researcher(
+            lambda query, mode, top_k: results,
+            MockProvider(model_answer),
+            2000,
+        ).research(ResearchRequest("what is machine learning"))
+
+        self.assertEqual(response.answer.grounding.status, "grounded")
+        self.assertEqual(response.answer.grounding.claims[0].status, "SUPPORTED")
+        self.assertEqual(response.answer.text, f"{definition[:-1]} [S1].")
+        self.assertNotIn("subset of artificial intelligence", response.answer.text)
+        self.assertTrue(response.answer.citation_validation_passed)
+        self.assertEqual(response.answer.citation_ids, ("S1",))
+        self.assertEqual(response.citations[0].title, "sample_ml.md")
+        self.assertEqual(response.citations[0].chunk_id, "ml-chunk")
+
     def test_claim_grounding_associates_citation_after_sentence_punctuation(self) -> None:
         items = build_context(retrieved("Machine learning learns patterns from data."), 1000)
         answer, grounding = ground_answer("Machine learning uses data patterns. [S1]", items)
@@ -148,10 +253,11 @@ class Step6Tests(unittest.TestCase):
         provider = MockProvider("Machine learning uses supervised learning and feature engineering [S1].")
         response = Researcher(lambda query, mode, top_k: retrieved("Machine learning finds useful patterns in data for prediction and classification."), provider).research(ResearchRequest("How does machine learning work?"))
         self.assertNotIn("supervised learning", response.answer.text)
-        self.assertIn("does not provide enough information", response.answer.text)
-        self.assertEqual(response.answer.grounding.status, "partially_grounded")
-        self.assertEqual(response.answer.grounding.claims_partially_supported, 1)
-        self.assertFalse(response.answer.citation_validation_passed)
+        self.assertIn("Machine learning finds useful patterns", response.answer.text)
+        self.assertEqual(response.answer.grounding.status, "grounded")
+        self.assertEqual(response.answer.grounding.claims_supported, 1)
+        self.assertTrue(response.answer.citation_validation_passed)
+        self.assertEqual(response.answer.citation_ids, ("S1",))
 
     def test_research_keeps_supported_claims_with_source_mapped_citations(self) -> None:
         provider = MockProvider("Machine learning finds useful patterns in data for prediction and classification [S1].")

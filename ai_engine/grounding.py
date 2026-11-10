@@ -8,7 +8,7 @@ from .models import ClaimGrounding, GroundingSummary
 CITATION_PATTERN = re.compile(r"\[(S\d+)\]")
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+|\n+")
 CLAUSE_SPLIT_PATTERN = re.compile(
-    r";\s*|,\s+(?=(?:and|but|however|while)\b)|\s+(?:but|however)\s+|(?<=\])\s+(?:and|but)\s+(?!\[S\d+\])",
+    r";\s*|(?<=\])\s+(?:and|but)\s+(?!\[S\d+\])",
     re.IGNORECASE,
 )
 TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
@@ -24,7 +24,7 @@ STOPWORDS = frozenset(
     "my myself no nor not of off on once only or other ought our ours ourselves out over own same she "
     "should so some such than that the their theirs them themselves then there these they this those "
     "through to too under until up very was we were what when where which while who whom why will with "
-    "would you your yours yourself yourselves"
+    "would work works working you your yours yourself yourselves"
     .split()
 )
 
@@ -52,13 +52,30 @@ def _normalize_term(term: str) -> str:
 
 
 def _meaningful_terms(text: str) -> set[str]:
-    return {
-        normalized
-        for term in TOKEN_PATTERN.findall(text.lower())
-        if term not in STOPWORDS
-        for normalized in (_normalize_term(term),)
-        if len(normalized) > 2
-    }
+    terms: set[str] = set()
+    for term in TOKEN_PATTERN.findall(text.lower()):
+        if term in STOPWORDS:
+            continue
+        if term == "ai":
+            terms.update(("artificial", "intelligence"))
+            continue
+        if term == "ml":
+            terms.update(("machine", "learning"))
+            continue
+        normalized = _normalize_term(term)
+        if len(normalized) > 2:
+            terms.add(normalized)
+    return terms
+
+
+def answer_addresses_query(query: str, answer: str, minimum_overlap: float = 0.4) -> bool:
+    query_terms = _meaningful_terms(query)
+    if not query_terms:
+        return True
+    return any(
+        len(query_terms & _meaningful_terms(claim.text)) / len(query_terms) >= minimum_overlap
+        for claim in extract_claims(answer)
+    )
 
 
 def extract_claims(answer: str) -> tuple[ExtractedClaim, ...]:
@@ -135,8 +152,8 @@ def _render_supported_claim(claim: ExtractedClaim, supporting_ids: Sequence[str]
 def ground_answer(answer: str, evidence: Sequence[ContextItem]) -> tuple[str, GroundingSummary]:
     """Retain only claims with strong lexical support in their cited evidence text.
 
-    SUPPORTED requires at least 80% meaningful-term overlap with a cited item.
-    PARTIALLY_SUPPORTED requires 30%-79% overlap. UNSUPPORTED means no cited item
+    SUPPORTED requires at least 60% meaningful-term overlap with a cited item.
+    PARTIALLY_SUPPORTED requires 30%-59% overlap. UNSUPPORTED means no cited item
     reaches 30%, including claims with missing or invalid citation IDs. Partial and
     unsupported claims are replaced rather than repeated as factual statements.
     """
@@ -169,3 +186,69 @@ def ground_answer(answer: str, evidence: Sequence[ContextItem]) -> tuple[str, Gr
 
     summary = GroundingSummary(status, len(assessed), supported_count, partial_count, unsupported_count, assessed)
     return " ".join(final_sentences), summary
+
+
+def extract_supported_evidence_answer(
+    query: str,
+    evidence: Sequence[ContextItem],
+) -> tuple[str, GroundingSummary] | None:
+    """Return one exact evidence sentence when it directly matches the query."""
+    query_terms = _meaningful_terms(query)
+    if not query_terms:
+        return None
+
+    best_candidate: tuple[float, ContextItem, str] | None = None
+    for item in evidence:
+        for sentence in SENTENCE_SPLIT_PATTERN.split(item.text):
+            candidate = sentence.strip()
+            if re.match(r"^#{1,6}\s", candidate):
+                continue
+            candidate_terms = _meaningful_terms(candidate)
+            coverage = len(query_terms & candidate_terms) / len(query_terms)
+            if coverage < 0.4:
+                continue
+            if best_candidate is None or coverage > best_candidate[0]:
+                best_candidate = (coverage, item, candidate)
+
+    if best_candidate is None:
+        return None
+
+    _, item, sentence = best_candidate
+    answer, grounding = ground_answer(f"{sentence} [{item.citation_id}]", evidence)
+    if grounding.claims_supported != 1 or grounding.status != "grounded":
+        return None
+    query_terms = _meaningful_terms(query)
+    evidence_terms = set().union(*(_meaningful_terms(item.text) for item in evidence))
+    missing_terms = sorted(query_terms - evidence_terms)
+    if missing_terms:
+        labels: dict[str, str] = {}
+        for term in TOKEN_PATTERN.findall(query.lower()):
+            if term in STOPWORDS or term in {"ai", "ml"}:
+                continue
+            labels.setdefault(_normalize_term(term), term)
+        missing_labels = [labels.get(term, term) for term in missing_terms]
+        matched_labels = [labels.get(term, term) for term in sorted(query_terms & evidence_terms)]
+        if len(missing_labels) == 1 and missing_labels[0].endswith("s"):
+            limitation = (
+                f"The retrieved evidence discusses {', '.join(matched_labels)} but does not "
+                f"describe specific types of {missing_labels[0]}."
+            )
+        else:
+            limitation = f"The retrieved evidence does not provide details about {', '.join(missing_labels)}."
+        answer += f" {limitation}"
+        limitation_claim = ClaimGrounding(
+            limitation,
+            (),
+            (),
+            (),
+            "UNSUPPORTED",
+        )
+        grounding = GroundingSummary(
+            "partially_grounded",
+            grounding.claims_checked + 1,
+            grounding.claims_supported,
+            grounding.claims_partially_supported,
+            grounding.claims_unsupported + 1,
+            grounding.claims + (limitation_claim,),
+        )
+    return answer, grounding

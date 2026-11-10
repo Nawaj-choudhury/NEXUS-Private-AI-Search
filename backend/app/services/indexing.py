@@ -14,10 +14,18 @@ def private_vault_for_user(user_id: str | None = None) -> Path:
         if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", user_id) is None:
             raise ValueError("Invalid user identifier")
         users_root = base.resolve() / "users"
-        vault_path = users_root / user_id / "documents"
-        if not vault_path.resolve().is_relative_to(users_root):
+        user_root = users_root / user_id
+        documents_path = user_root / "documents"
+        if (
+            not user_root.resolve().is_relative_to(users_root)
+            or not documents_path.resolve().is_relative_to(users_root)
+        ):
             raise ValueError("User vault path escapes the configured vault root")
-        return vault_path
+        user_root.mkdir(parents=True, exist_ok=True)
+        documents_path.mkdir(parents=True, exist_ok=True)
+        if not documents_path.resolve().is_relative_to(users_root):
+            raise ValueError("User vault path escapes the configured vault root")
+        return user_root
     if base.name == "documents":
         return base
     documents_dir = base / "documents"
