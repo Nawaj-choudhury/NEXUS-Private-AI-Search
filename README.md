@@ -28,23 +28,23 @@ A local-first AI search and research workspace for private documents and explici
 
 ## Key Features
 
-- **\*\*Private Document Search:\*\*** Index and search TXT, Markdown, and PDF documents.
+- **Private Document Search:** Index and search TXT, Markdown, and PDF documents.
 
-- **\*\*User-Scoped Private Vaults:\*\*** Cookie-based authentication and per-user private document isolation.
+- **User-Scoped Private Vaults:** Cookie-based authentication and per-user private document isolation.
 
-- **\*\*Hybrid Retrieval:\*\*** Combine BM25 keyword search with semantic retrieval.
+- **Hybrid Retrieval:** Combine BM25 keyword search with semantic retrieval.
 
-- **\*\*Local Reranking:\*\*** Use a CrossEncoder model to refine search result ordering.
+- **Local Reranking:** Use a CrossEncoder model to refine search result ordering.
 
-- **\*\*AI Research Mode:\*\*** Generate citation-backed research using a locally running Ollama model.
+- **AI Research Mode:** Generate citation-backed research using a locally running Ollama model.
 
-- **\*\*Public Web Search:\*\*** Explicitly crawl selected public pages with bounded requests and safety checks.
+- **Public Web Search:** Explicitly crawl selected public pages with bounded requests and safety checks.
 
-- **\*\*Knowledge Discovery:\*\*** Explore concepts and evidence-backed relationships in a local SQLite knowledge graph.
+- **Knowledge Discovery:** Explore concepts and evidence-backed relationships in a local SQLite knowledge graph.
 
-- **\*\*Privacy-Focused Design:\*\*** Keep private document processing, embeddings, retrieval, reranking, graph storage, and research local.
+- **Privacy-Focused Design:** Keep private document processing, embeddings, retrieval, reranking, graph storage, and research local.
 
-- **\*\*Developer Tooling:\*\*** API documentation, automated tests, security checks, evaluation scripts, and Docker deployment assets.
+- **Developer Tooling:** API documentation, automated tests, security checks, evaluation scripts, and Docker deployment assets.
 
 ## Quick Start
 
@@ -127,13 +127,9 @@ Keep both development terminals running while using the application.
 NEXUS uses the following default models:
 
 | Component | Model |
-
 | --- | --- |
-
 | Embeddings | `sentence-transformers/all-MiniLM-L6-v2` |
-
 | Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
-
 | Local LLM | Ollama model `llama3.2:1b` by default |
 
 Prepare and verify local models:
@@ -188,7 +184,7 @@ Authenticated users' documents are stored beneath their user-specific vault dire
 
 ```text
 
-private_vault/documents/users/\<user_id>/documents/
+private_vault/documents/users/<user_id>/documents/
 
 ```
 
@@ -356,6 +352,8 @@ Private source nodes expose limited metadata rather than absolute filesystem pat
 
 NEXUS includes a project-specific retrieval evaluation workflow to compare ranking approaches.
 
+The evaluation runner initializes or may alter schemas in the configured SQLite databases. Run it only with disposable evaluation databases.
+
 Prepare the sample index and local models, then run:
 
 ```powershell
@@ -369,18 +367,20 @@ The evaluation covers retrieval methods such as BM25, semantic retrieval, hybrid
 The main metrics are:
 
 | Metric | Meaning |
-
 | --- | --- |
+| Precision@3 | Fraction of returned results in the top three that are relevant; if fewer than three are returned, the denominator is the number returned. |
+| Recall@3 | Relevant documents retrieved in the top three divided by the number of relevant documents for the query. |
+| MRR | Mean reciprocal rank of the first relevant result, computed over the full deduplicated result list. |
+| NDCG@3 | Normalized discounted cumulative gain at the top three ranks, using binary relevance. |
 
-| Precision | Fraction of retrieved results that are relevant |
+| Method | Precision@3 | Recall@3 | MRR | NDCG@3 |
+| --- | ---: | ---: | ---: | ---: |
+| BM25 | 0.5167 | 0.9500 | 0.9000 | 0.9018 |
+| Semantic | 0.3667 | 1.0000 | 0.9500 | 0.9693 |
+| Hybrid | 0.3667 | 1.0000 | 0.9000 | 0.9324 |
+| Hybrid + Reranker | 0.3667 | 1.0000 | 0.9500 | 0.9693 |
 
-| Recall | Fraction of relevant items retrieved |
-
-| MRR | Reciprocal rank of the first relevant result |
-
-| NDCG | Ranking quality that accounts for the positions of relevant results |
-
-**\*\*Evaluation scope:\*\*** The dataset is small and project-specific, based on sample documents. Results are useful for regression testing and comparing configurations; they should not be interpreted as proof of general-world search quality.
+**Evaluation scope:** The dataset is small and project-specific, based on sample documents. Results are useful for regression testing and comparing configurations; they should not be interpreted as proof of general-world search quality.
 
 Run the command above to obtain the current results. See [Evaluation](docs/EVALUATION.md) for the evaluation setup and recorded results.
 
